@@ -1,10 +1,8 @@
 fecha_hora,usuario,accion,cliente
 2026-05-27 19:27:11,X225841,Ingreso al Checklist,
-2026-05-27 19:27:32,X225841,Exportó Reporte Checklist a PDF,No especificado
 2026-05-28 12:34:07,X225841,Ingreso al Checklist,
 2026-05-28 16:44:50,X225841,Ingreso al Cierre de Cosecha,
 2026-05-28 16:47:04,X225841,Ingreso al Auditoria Cosecha,
-2026-05-28 16:49:53,X225841,Exportó Reporte Cierre Cosecha a PDF,No especificado
 2026-05-28 16:50:03,X225841,Exportó Reporte Cierre Cosecha a PDF,H&H
 2026-05-28 16:51:35,X225841,Ingreso al Cierre de Cosecha,
 2026-05-28 16:53:49,X225841,Exportó Reporte Cierre Cosecha a PDF,Schiaroli Horacio Ramon
@@ -13,16 +11,13 @@ fecha_hora,usuario,accion,cliente
 2026-05-28 19:21:52,X892742,Exportó Reporte Cierre Cosecha a PDF,No especificado
 2026-05-28 19:31:24,X892742,Exportó Reporte Cierre Cosecha a PDF,PERESSINI GUSTAVO RENE
 2026-05-29 13:51:47,X225841,Ingreso al Cierre de Cosecha,
-2026-05-29 13:53:28,X225841,Exportó Reporte Cierre Cosecha a PDF,Prueba
 2026-05-29 17:51:02,X225841,Ingreso al Cierre de Cosecha,
-2026-05-29 17:51:55,X225841,Exportó Reporte Cierre Cosecha a PDF,No especificado
 2026-05-29 18:10:14,X892742,Ingreso al Cierre de Cosecha,
 2026-05-29 18:12:13,X892742,Ingreso al Cierre de Cosecha,
 2026-05-29 18:13:01,X225841,Ingreso al Cierre de Cosecha,
 2026-05-29 18:15:42,X892742,Ingreso al Cierre de Cosecha,
 2026-05-29 18:19:40,X225841,Ingreso al Cierre de Cosecha,
 2026-05-29 18:20:43,X892742,Ingreso al Cierre de Cosecha,
-2026-05-29 18:25:10,X225841,Exportó Reporte Cierre Cosecha a PDF,No especificado
 2026-05-29 18:29:04,X892742,Exportó Reporte Cierre Cosecha a PDF,BFF GESTION DE NEGOCIOS SRL
 2026-06-01 19:35:24,X225841,Ingreso al Checklist,
 2026-06-01 19:48:40,X225841,Exportó Reporte a PDF,ADNIMAR S.A.S.
@@ -38,7 +33,6 @@ fecha_hora,usuario,accion,cliente
 2026-06-03 13:13:26,X225841,Exportó Checklist,EL TRIO SRL
 2026-06-03 13:18:56,X225841,Ingreso al Cierre de Cosecha,
 2026-06-03 13:21:10,X225841,Ingreso al Cierre de Cosecha,
-2026-06-03 13:29:12,X225841,Exportó Reporte Cierre Cosecha a PDF,Seleccionar Cliente...
 2026-06-03 13:29:42,X225841,Exportó Reporte Cierre Cosecha a PDF,H&H Outfitters SA
 2026-06-03 15:15:22,X225841,Ingreso al Checklist,
 2026-06-03 15:18:14,X090165,Ingreso al Checklist,
@@ -145,7 +139,6 @@ fecha_hora,usuario,accion,cliente
 2026-07-01 11:54:52,X225841,Ingreso al Auditoria Cosecha,
 2026-07-01 11:55:29,X225841,Ingreso al Checklist,
 2026-07-01 13:27:05,X225841,Ingreso al Cierre de Cosecha,
-2026-07-01 14:36:53,X225841,Exportó Reporte Cierre Cosecha a PDF,Seleccionar Cliente...
 2026-07-01 15:54:42,X225841,Exportó Auditoría de Cosecha a PDF,No especificado
 2026-07-03 12:23:47,X900132,Ingreso al Auditoria Cosecha,
 2026-07-03 12:33:29,X090165,Ingreso al Cierre de Cosecha,
@@ -186,7 +179,6 @@ fecha_hora,usuario,accion,cliente
 2026-07-28 12:52:12,X090165,Ingreso al Cierre de Cosecha,
 2026-07-28 13:13:28,X090165,Exportó Reporte Cierre Cosecha a PDF,MARCHESE ANGEL ADOLFO
 2026-07-29 17:33:09,X225841,Ingreso al Auditoria Cosecha,
-2026-07-29 17:47:55,X225841,Exportó Auditoría de Cosecha a PDF,DEFRANCISCO BUTELER MARCELO
 2026-07-29 18:07:23,X225841,Ingreso al Cierre de Cosecha,
 2026-07-30 12:51:12,X225841,Ingreso al Cierre de Cosecha,
 2026-07-30 12:51:16,X225841,Ingreso al Auditoria Cosecha,
@@ -216,8 +208,6 @@ fecha_hora,usuario,accion,cliente
 2026-09-04 14:19:14,X635152,Ingreso al Checklist,
 2026-09-17 19:41:50,X090165,Ingreso al Checklist,
 2026-09-17 19:53:08,X259887,Ingreso al Checklist,
-2026-10-13 16:08:37,X225841,Ingreso al Reporte de Tractores,
-2026-10-13 16:09:15,X225841,Exportó Reporte Tractores,H&H Outfitters SA
 2026-10-13 17:00:39,X225841,Ingreso al Reporte de Tractores,
 2026-10-13 17:17:04,X225841,Ingreso al Reporte de Tractores,
 2026-10-14 17:53:43,X225841,Ingreso al Cierre de Cosecha,
@@ -235,7 +225,6 @@ fecha_hora,usuario,accion,cliente
 2026-12-14 15:07:30,X635152,Ingreso al Cierre de Cosecha,
 2026-12-14 15:13:16,X635152,Exportó Reporte Cierre Cosecha a PDF,TOLOSA JORGE ALBERTO
 2026-12-21 17:48:41,X225841,Ingreso a crack del campo - tractores,No especificado
-2026-12-21 17:49:11,X225841,Exportó crack del campo - tractores a PDF,EL CASCABEL SA
 2026-12-21 17:50:17,X635152,Ingreso a crack del campo - tractores,No especificado
 2026-12-21 18:14:31,X225841,Ingreso al Cierre de Cosecha,
 2026-12-21 18:23:55,X090165,Ingreso a crack del campo - tractores,No especificado
@@ -262,29 +251,9 @@ fecha_hora,usuario,accion,cliente
 2026-12-22 14:11:09,X635152,Ingreso al Cierre de Cosecha,
 2026-12-22 14:38:30,X635152,Exportó Reporte Cierre Cosecha a PDF,TOLOSA JORGE ALBERTO
 2026-12-22 16:42:59,X225841,Ingreso a crack del campo - tractores,No especificado
-2026-12-22 17:07:08,X225841,Ingreso al Informe Calidad de Picado,
-2026-12-22 17:07:47,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:19:24,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:36:10,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:43:52,X225841,Ingreso al Informe Calidad de Picado,
-2026-12-22 17:44:03,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:47:47,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:50:59,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:54:31,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:55:50,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 17:58:15,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 18:01:02,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 18:42:12,X225841,Ingreso al Informe Calidad de Picado,
-2026-12-22 18:43:32,X225841,Ingreso al Informe Calidad de Picado,
-2026-12-22 18:47:06,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
 2026-12-22 18:47:32,X225841,Ingreso al Informe Calidad de Picado,
-2026-12-22 18:47:44,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 18:51:18,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
-2026-12-22 19:11:10,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
 2026-12-22 19:14:22,X225841,Ingreso a crack del campo - tractores,No especificado
 2026-12-22 19:17:47,X225841,Exportó crack del campo - tractores a PDF,EL CASCABEL SA
-2026-12-22 19:20:45,X225841,Ingreso al Cierre de Cosecha,
-2026-12-22 19:46:58,X225841,Exportó Reporte Cierre Cosecha a PDF,DEFRANCISCO BUTELER MARCELO
 2026-12-22 19:51:34,X892742,Ingreso a crack del campo - tractores,No especificado
 2026-12-22 19:53:31,X225841,Ingreso a crack del campo - tractores,No especificado
 2026-12-23 12:47:26,X635152,Ingreso al Cierre de Cosecha,
