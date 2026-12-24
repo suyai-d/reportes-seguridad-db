@@ -1,4 +1,4 @@
-fecha_hora,usuario,accion,cliente
+﻿fecha_hora,usuario,accion,cliente
 2026-05-27 19:27:11,X225841,Ingreso al Checklist,
 2026-05-28 12:34:07,X225841,Ingreso al Checklist,
 2026-05-28 16:44:50,X225841,Ingreso al Cierre de Cosecha,
@@ -302,4 +302,3 @@ fecha_hora,usuario,accion,cliente
 2026-12-24 14:12:14,X225841,Ingreso a crack del campo - tractores,No especificado
 2026-12-24 14:14:30,X225841,Exportó crack del campo - tractores a PDF,TRANSPORTE EL AGUILA SA
 2026-12-24 14:26:10,X225841,Ingreso al Informe Calidad de Picado,
-2026-12-24 14:29:55,X225841,Exportó Reporte Calidad de Picado a PDF,SILAJES CORDES
