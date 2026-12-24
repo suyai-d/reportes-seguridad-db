@@ -104,8 +104,28 @@ def public_action(action, export):
     return label if label == 'Crack del Campo' else f'Reporte: {label}' if label != 'Reporte' else 'Reporte'
 
 
+def advisor_maps(users):
+    if 'usuarios' not in users.columns:
+        return {}, {}
+    full_col = 'Nombre Completo' if 'Nombre Completo' in users.columns else 'nombre'
+    by_id, by_name = {}, {}
+    for _, row in users.iterrows():
+        uid = str(row.get('usuarios', '')).strip()
+        full = str(row.get(full_col, '')).strip()
+        if not full or full.lower() == 'nan':
+            full = str(row.get('nombre', '')).strip()
+        if not uid or not full:
+            continue
+        by_id[uid] = full
+        for candidate in (full, str(row.get('nombre', ''))):
+            key = normalize(candidate)
+            if key:
+                by_name[key] = (uid, full)
+    return by_id, by_name
+
+
 def unify(auto, manual, users):
-    mapping = dict(zip(col(users, 'usuarios'), col(users, 'nombre'))) if {'usuarios','nombre'}.issubset(users.columns) else {}
+    mapping, _ = advisor_maps(users)
     pieces = []
     for origin, raw in [('Automático',auto), ('Manual',manual)]:
         if raw.empty:
@@ -140,7 +160,7 @@ def normalize(text):
     return re.sub(r'\s+', ' ', re.sub(r'[^A-Z0-9]+',' ',text)).strip()
 
 
-def reactive_excel(upload):
+def reactive_excel(upload, users):
     # Read only Ticket Export. The workbook is not stored or committed to GitHub.
     raw = pd.read_excel(upload, sheet_name='Ticket Export', engine='openpyxl', dtype={'Ticket Number':str})
     raw.columns = [str(c).strip() for c in raw.columns]
@@ -153,7 +173,12 @@ def reactive_excel(upload):
     out['cliente'] = raw['Customer Organization Name'].fillna('').astype(str).str.strip()
     # Only split at the delimiter between support title and customer.
     out['accion'] = raw['Title'].fillna('').astype(str).str.split(r'\s+-\s+',n=1,regex=True).str[0].str.strip()
-    out['colaborador'] = raw['Assigned Advisor'].fillna('').astype(str).str.strip()
+    original_advisors = raw['Assigned Advisor'].fillna('').astype(str).str.strip()
+    _, names = advisor_maps(users)
+    matches = original_advisors.map(lambda name: names.get(normalize(name)))
+    out['colaborador'] = [match[1] if match else original for match, original in zip(matches, original_advisors)]
+    out['usuario'] = [match[0] if match else '' for match in matches]
+    out['asesor_sin_coincidencia'] = [bool(original) and match is None for original, match in zip(original_advisors, matches)]
     out['horas'] = pd.to_numeric(raw['Misc'].astype(str).str.replace(',','.',regex=False),errors='coerce')
     out.loc[out.horas < 0,'horas'] = float('nan')
     out['observaciones'] = raw['Resolution'].fillna('').astype(str) if 'Resolution' in raw else ''
@@ -324,8 +349,11 @@ with tab_client:
     reactive=pd.DataFrame()
     if uploaded is not None:
         try:
-            reactive=reactive_excel(uploaded)
+            reactive=reactive_excel(uploaded,users)
             st.success(f'Excel leído: {len(reactive)} tickets válidos.')
+            unmatched = sorted(reactive.loc[reactive['asesor_sin_coincidencia'], 'colaborador'].unique())
+            if unmatched:
+                st.warning('Asesores sin coincidencia en usuarios_permitidos.csv: ' + ', '.join(unmatched) + '. Se conservaron sus nombres originales.')
             if reactive.horas.isna().any():
                 st.warning(f'{reactive.horas.isna().sum()} tickets tienen horas vacías o no numéricas en Misc.')
         except Exception as exc:
