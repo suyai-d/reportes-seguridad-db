@@ -7,7 +7,7 @@ import plotly.express as px
 import requests
 import streamlit as st
 
-st.set_page_config(page_title='Seguimiento de Colaboradores', page_icon='📊', layout='wide')
+st.set_page_config(page_title='Seguimiento de Colaboradores', page_icon='📊', layout='wide', initial_sidebar_state='collapsed')
 st.title('📊 Seguimiento de Colaboradores')
 st.caption('Actividad del equipo, reportes entregados y seguimiento de cuentas de clientes')
 USER, REPO, BRANCH = 'suyai-d', 'reportes-seguridad-db', 'main'
@@ -112,6 +112,8 @@ def unify(auto, manual, users):
     out = pd.concat(parts, ignore_index=True)
     # A generated automatic report requires an explicit export/download action.
     out['exportacion'] = (out['origen'].eq('Automático') & out['accion'].str.contains(r'export[oó]|descarg[oó]|descarga|exportaci[oó]n|download|gener[oó].*pdf|generaci[oó]n.*reporte', case=False, na=False, regex=True))
+    # Cada exportación automática representa 10 minutos de dedicación al cliente.
+    out.loc[out['exportacion'], 'horas'] = 10 / 60
     out['reporte'] = out['exportacion'] | (out['origen'].eq('Manual') & out['accion'].str.contains(r'reporte|informe', case=False, na=False))
     return out
 
@@ -131,6 +133,15 @@ def show_result(result):
         st.rerun()
     else:
         st.error(message)
+
+
+def accion_cliente(accion, exportacion):
+    if not exportacion:
+        return str(accion)
+    texto = str(accion).lower()
+    if 'crack' in texto:
+        return 'Crack del Campo'
+    return 'Reporte: ' + classify(accion) if classify(accion) != 'Otros reportes / actividades' else 'Reporte'
 
 
 def pdf_cliente(data, cliente, inicio, fin):
@@ -153,7 +164,7 @@ def pdf_cliente(data, cliente, inicio, fin):
     for _, r in data.sort_values('fecha_hora').iterrows():
         rows.append([str(r.fecha_hora.strftime('%d/%m/%Y') if pd.notna(r.fecha_hora) else ''),
                      Paragraph(escape(str(r.colaborador)), styles['BodyText']),
-                     Paragraph(escape(str(r.accion)), styles['BodyText']), str(r.origen),
+                     Paragraph(escape(str(r.accion_cliente)), styles['BodyText']), str(r.origen),
                      '' if pd.isna(r.horas) else f'{r.horas:.1f}'])
     table = Table(rows, colWidths=[72, 120, 190, 75, 42], repeatRows=1, hAlign='LEFT')
     table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#17633e')),
@@ -286,7 +297,10 @@ with tablero_tab:
             st.plotly_chart(px.bar(grouped, x='tipo', y='Cantidad', color='origen', barmode='group', color_discrete_map={'Manual':'#70ad47','Automático':'#1763a6'}), use_container_width=True)
             st.dataframe(grouped, hide_index=True, use_container_width=True)
         st.subheader('Historial de actividades')
-        st.dataframe(filtered.sort_values('fecha_hora', ascending=False)[['fecha_hora','colaborador','cliente','accion','origen','horas','observaciones']], hide_index=True, use_container_width=True)
+        historial = filtered.sort_values('fecha_hora', ascending=False)[['fecha_hora','colaborador','cliente','accion','origen','horas','observaciones']].copy()
+        historial['fecha_hora'] = historial['fecha_hora'].dt.strftime('%d/%m/%Y')
+        historial = historial.rename(columns={'fecha_hora': 'Fecha'})
+        st.dataframe(historial, hide_index=True, use_container_width=True)
 
 with cuenta_tab:
     st.subheader('📄 Resumen de cuenta del cliente')
@@ -309,13 +323,18 @@ with cuenta_tab:
             if detail.horas.isna().any():
                 st.warning(f'{detail.horas.isna().sum()} actividades no tienen duración informada. El total de horas es parcial.')
             st.subheader('Actividades realizadas')
-            detail_view = detail.sort_values('fecha_hora')[['fecha_hora','colaborador','accion','origen','horas','observaciones']]
+            detail['accion_cliente'] = detail.apply(lambda r: accion_cliente(r['accion'], r['exportacion']), axis=1)
+            detail_view = detail.sort_values('fecha_hora')[['fecha_hora','colaborador','accion_cliente','origen','horas','observaciones']].copy()
+            detail_view['fecha_hora'] = detail_view['fecha_hora'].dt.strftime('%d/%m/%Y')
+            detail_view = detail_view.rename(columns={'fecha_hora': 'Fecha', 'accion_cliente': 'Actividad'})
             st.dataframe(detail_view, hide_index=True, use_container_width=True)
             st.subheader('Tiempo por actividad y colaborador')
             known = detail.dropna(subset=['horas'])
             if not known.empty:
-                hours = known.groupby(['colaborador','accion'], as_index=False)['horas'].sum()
-                st.plotly_chart(px.bar(hours, x='horas', y='colaborador', color='accion', orientation='h', labels={'horas':'Horas registradas'}), use_container_width=True)
+                known = known.copy()
+                known['actividad'] = known.apply(lambda r: accion_cliente(r['accion'], r['exportacion']), axis=1)
+                hours = known.groupby(['colaborador','actividad'], as_index=False)['horas'].sum()
+                st.plotly_chart(px.bar(hours, x='horas', y='colaborador', color='actividad', orientation='h', labels={'horas':'Horas registradas'}), use_container_width=True)
             safe_name = ''.join(c if c.isalnum() or c in '-_' else '_' for c in customer)[:50]
             st.download_button('⬇️ Descargar detalle CSV', detail_view.to_csv(index=False).encode('utf-8-sig'), file_name=f'cuenta_{safe_name}.csv', mime='text/csv')
             if not detail.empty:
