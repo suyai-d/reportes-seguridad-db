@@ -1,7 +1,10 @@
 import base64
 import hashlib
-from datetime import datetime, date
-from io import StringIO, BytesIO
+import re
+import unicodedata
+from datetime import date, datetime
+from io import BytesIO, StringIO
+from xml.sax.saxutils import escape
 import pandas as pd
 import plotly.express as px
 import requests
@@ -9,338 +12,368 @@ import streamlit as st
 
 st.set_page_config(page_title='Seguimiento de Colaboradores', page_icon='📊', layout='wide', initial_sidebar_state='collapsed')
 st.title('📊 Seguimiento de Colaboradores')
-st.caption('Actividad del equipo, reportes entregados y seguimiento de cuentas de clientes')
 USER, REPO, BRANCH = 'suyai-d', 'reportes-seguridad-db', 'main'
-AUTO_FILE, MANUAL_FILE = 'registro_actividad.csv', 'registro_personalizado.csv'
+AUTO, MANUAL = 'registro_actividad.csv', 'registro_personalizado.csv'
 try:
     TOKEN = st.secrets.get('GITHUB_TOKEN', None)
 except Exception:
     TOKEN = None
 API = f'https://api.github.com/repos/{USER}/{REPO}/contents/'
-HEADERS = {'Accept': 'application/vnd.github+json', 'User-Agent': 'seguimiento-streamlit'}
+HEADERS = {'Accept':'application/vnd.github+json', 'User-Agent':'streamlit-seguimiento'}
 if TOKEN:
     HEADERS['Authorization'] = f'Bearer {TOKEN}'
 
 
 def read_repo(filename):
-    """Read the exact GitHub blob and its SHA. Never silently overwrite on read errors."""
     try:
-        r = requests.get(API + filename, headers=HEADERS, params={'ref': BRANCH}, timeout=20)
-        if r.status_code == 404:
+        response = requests.get(API + requests.utils.quote(filename), headers=HEADERS, params={'ref':BRANCH}, timeout=25)
+        if response.status_code == 404:
             return pd.DataFrame(), None, None
-        r.raise_for_status()
-        obj = r.json()
-        text = base64.b64decode(obj['content']).decode('utf-8-sig')
-        return (pd.read_csv(StringIO(text), dtype=str, keep_default_na=False) if text.strip() else pd.DataFrame(), obj['sha'], None)
+        response.raise_for_status()
+        blob = response.json()
+        content = base64.b64decode(blob['content']).decode('utf-8-sig')
+        return (pd.read_csv(StringIO(content), dtype=str, keep_default_na=False) if content.strip() else pd.DataFrame()), blob['sha'], None
     except Exception as exc:
         return pd.DataFrame(), None, str(exc)
 
 
 def fingerprint(row):
-    return hashlib.sha256(repr(tuple(str(x) for x in row.tolist())).encode('utf-8')).hexdigest()
+    return hashlib.sha256(repr(tuple(str(v) for v in row.tolist())).encode()).hexdigest()
 
 
-def write_change(filename, action, index=None, original_hash=None, changes=None):
+def write_change(filename, action, index=None, signature=None, changes=None):
     if not TOKEN:
-        return False, 'Falta GITHUB_TOKEN en los Secrets de Streamlit.'
-    df, sha, error = read_repo(filename)
+        return False, 'Falta GITHUB_TOKEN en los Secrets.'
+    data, sha, error = read_repo(filename)
     if error:
-        return False, f'No se pudo leer el archivo: {error}'
+        return False, error
     if action in ('edit', 'delete'):
-        if index is None or index >= len(df) or index < 0 or fingerprint(df.iloc[index]) != original_hash:
-            return False, 'El registro cambió desde que lo seleccionaste. Actualizá la página y volvé a intentar.'
+        if index is None or index < 0 or index >= len(data) or fingerprint(data.iloc[index]) != signature:
+            return False, 'El registro cambió. Actualizá antes de guardar.'
         if action == 'delete':
-            df = df.drop(index=index).reset_index(drop=True)
+            data = data.drop(index=index).reset_index(drop=True)
         else:
             for col, value in changes.items():
-                if col not in df.columns:
-                    df[col] = ''
-                df.at[index, col] = str(value)
+                data.at[index, col] = str(value)
     elif action == 'add':
-        if df.empty and not len(df.columns):
-            df = pd.DataFrame(columns=list(changes))
+        if len(data.columns) == 0:
+            data = pd.DataFrame(columns=list(changes))
         for col in changes:
-            if col not in df.columns:
-                df[col] = ''
-        df = pd.concat([df, pd.DataFrame([changes])], ignore_index=True)
+            if col not in data.columns:
+                data[col] = ''
+        data = pd.concat([data, pd.DataFrame([changes])], ignore_index=True)
     else:
         return False, 'Operación desconocida.'
-    payload = {'message': f'Seguimiento: {action} {filename} {datetime.now():%Y-%m-%d %H:%M}',
-               'branch': BRANCH, 'content': base64.b64encode(df.to_csv(index=False).encode('utf-8-sig')).decode('ascii')}
+    payload = {'message':f'Seguimiento {action}: {filename} {datetime.now():%Y-%m-%d %H:%M}', 'branch':BRANCH,
+               'content':base64.b64encode(data.to_csv(index=False).encode('utf-8-sig')).decode()}
     if sha:
         payload['sha'] = sha
     try:
-        r = requests.put(API + filename, headers=HEADERS, json=payload, timeout=30)
-        if r.status_code not in (200, 201):
-            return False, f'GitHub rechazó el cambio ({r.status_code}): {r.text[:250]}'
-        return True, 'Cambio guardado correctamente en GitHub.'
+        response = requests.put(API + requests.utils.quote(filename), headers=HEADERS, json=payload, timeout=30)
+        if response.status_code not in (200,201):
+            return False, f'GitHub ({response.status_code}): {response.text[:200]}'
+        return True, 'Cambio guardado en GitHub.'
     except Exception as exc:
         return False, str(exc)
 
 
-def date_series(series, manual=False):
-    if manual:
-        return pd.to_datetime(series, format='%d/%m/%Y', errors='coerce')
-    return pd.to_datetime(series, errors='coerce', utc=True).dt.tz_convert('America/Argentina/Cordoba').dt.tz_localize(None)
+def result(value):
+    ok, msg = value
+    if ok:
+        st.success(msg)
+        st.rerun()
+    st.error(msg)
 
 
-def unify(auto, manual, users):
-    mapping = {}
-    if {'usuarios', 'nombre'}.issubset(users.columns):
-        mapping = dict(zip(users['usuarios'].astype(str), users['nombre'].astype(str)))
-    parts = []
-    for origin, raw, manual_flag in [('Automático', auto, False), ('Manual', manual, True)]:
-        if raw.empty:
-            continue
-        d = raw.copy()
-        def field(name):
-            return d[name].astype(str) if name in d else pd.Series([''] * len(d), index=d.index)
-        result = pd.DataFrame(index=d.index)
-        result['fecha_hora'] = date_series(field('fecha' if manual_flag else 'fecha_hora'), manual_flag)
-        result['usuario'] = field('usuario_x' if manual_flag else 'usuario')
-        result['colaborador'] = result['usuario'].map(mapping).fillna(result['usuario'])
-        result['cliente'] = field('razon_social' if manual_flag else 'cliente').str.strip().replace('', 'No especificado')
-        result['accion'] = field('registro' if manual_flag else 'accion')
-        result['origen'] = origin
-        result['observaciones'] = field('observaciones')
-        result['horas'] = pd.to_numeric(field('tiempo'), errors='coerce').where(lambda x: x >= 0)
-        result['archivo'] = MANUAL_FILE if manual_flag else AUTO_FILE
-        result['fila'] = d.index
-        parts.append(result)
-    if not parts:
-        return pd.DataFrame(columns=['fecha_hora','usuario','colaborador','cliente','accion','origen','observaciones','horas','archivo','fila','exportacion','reporte'])
-    out = pd.concat(parts, ignore_index=True)
-    # A generated automatic report requires an explicit export/download action.
-    out['exportacion'] = (out['origen'].eq('Automático') & out['accion'].str.contains(r'export[oó]|descarg[oó]|descarga|exportaci[oó]n|download|gener[oó].*pdf|generaci[oó]n.*reporte', case=False, na=False, regex=True))
-    # Cada exportación automática representa 10 minutos de dedicación al cliente.
-    out.loc[out['exportacion'], 'horas'] = 10 / 60
-    out['reporte'] = out['exportacion'] | (out['origen'].eq('Manual') & out['accion'].str.contains(r'reporte|informe', case=False, na=False))
-    return out
+def col(data, name):
+    return data[name].astype(str) if name in data else pd.Series('', index=data.index, dtype=str)
 
 
 def classify(action):
-    a = str(action).lower()
-    for keyword, label in [('checklist', 'Checklist'), ('cierre', 'Cierre de campaña'), ('auditor', 'Auditoría'), ('picado', 'Calidad de picado'), ('smartfarm', 'SmartFarm'), ('360', 'Reporte 360'), ('ensayo', 'Ensayo / visita'), ('visita', 'Ensayo / visita'), ('capacit', 'Capacitación'), ('reuni', 'Reunión')]:
-        if keyword in a:
+    text = str(action).lower()
+    for term, label in [('crack', 'Crack del Campo'),('checklist','Checklist'),('cierre','Cierre de campaña'),('auditor','Auditoría de cosecha'),('picado','Calidad de picado'),('smartfarm','SmartFarm'),('360','Reporte 360')]:
+        if term in text:
             return label
-    return 'Otros reportes / actividades'
+    return 'Reporte'
 
 
-def show_result(result):
-    ok, message = result
-    if ok:
-        st.success(message)
-        st.rerun()
-    else:
-        st.error(message)
+def public_action(action, export):
+    if not export:
+        return str(action)
+    label = classify(action)
+    return label if label == 'Crack del Campo' else f'Reporte: {label}' if label != 'Reporte' else 'Reporte'
 
 
-def accion_cliente(accion, exportacion):
-    if not exportacion:
-        return str(accion)
-    texto = str(accion).lower()
-    if 'crack' in texto:
-        return 'Crack del Campo'
-    return 'Reporte: ' + classify(accion) if classify(accion) != 'Otros reportes / actividades' else 'Reporte'
+def unify(auto, manual, users):
+    mapping = dict(zip(col(users, 'usuarios'), col(users, 'nombre'))) if {'usuarios','nombre'}.issubset(users.columns) else {}
+    pieces = []
+    for origin, raw in [('Automático',auto), ('Manual',manual)]:
+        if raw.empty:
+            continue
+        manual_flag = origin == 'Manual'
+        out = pd.DataFrame(index=raw.index)
+        if manual_flag:
+            out['fecha'] = pd.to_datetime(col(raw,'fecha'), format='%d/%m/%Y', errors='coerce')
+        else:
+            out['fecha'] = pd.to_datetime(col(raw,'fecha_hora'), errors='coerce', utc=True).dt.tz_convert('America/Argentina/Cordoba').dt.tz_localize(None)
+        out['usuario'] = col(raw,'usuario_x' if manual_flag else 'usuario')
+        out['colaborador'] = out['usuario'].map(mapping).fillna(out['usuario'])
+        out['cliente'] = col(raw,'razon_social' if manual_flag else 'cliente').str.strip().replace('', 'No especificado')
+        out['accion'] = col(raw,'registro' if manual_flag else 'accion')
+        out['observaciones'] = col(raw,'observaciones')
+        out['origen'] = origin
+        out['horas'] = pd.to_numeric(col(raw,'tiempo'), errors='coerce')
+        out.loc[out.horas < 0,'horas'] = float('nan')
+        pieces.append(out)
+    if not pieces:
+        return pd.DataFrame(columns=['fecha','usuario','colaborador','cliente','accion','observaciones','origen','horas','exportacion','reporte','categoria'])
+    df = pd.concat(pieces, ignore_index=True)
+    df['exportacion'] = df.origen.eq('Automático') & df.accion.str.contains(r'export[oó]|descarg[oó]|descarga|exportaci[oó]n|download|gener[oó].*pdf|generaci[oó]n.*reporte',case=False,na=False,regex=True)
+    df.loc[df.exportacion,'horas'] = 10/60
+    df['reporte'] = df.exportacion | (df.origen.eq('Manual') & df.accion.str.contains('reporte|informe',case=False,na=False))
+    df['categoria'] = 'Proactivo'
+    return df
 
 
-def pdf_cliente(data, cliente, inicio, fin):
+def normalize(text):
+    text = unicodedata.normalize('NFKD', str(text)).encode('ascii','ignore').decode().upper()
+    return re.sub(r'\s+', ' ', re.sub(r'[^A-Z0-9]+',' ',text)).strip()
+
+
+def reactive_excel(upload):
+    # Read only Ticket Export. The workbook is not stored or committed to GitHub.
+    raw = pd.read_excel(upload, sheet_name='Ticket Export', engine='openpyxl', dtype={'Ticket Number':str})
+    raw.columns = [str(c).strip() for c in raw.columns]
+    required = ['Title','Assigned Advisor','Misc','Created Date','Customer Organization Name']
+    missing = [c for c in required if c not in raw.columns]
+    if missing:
+        raise ValueError('Faltan columnas: ' + ', '.join(missing))
+    out = pd.DataFrame(index=raw.index)
+    out['fecha'] = pd.to_datetime(raw['Created Date'],errors='coerce',utc=True).dt.tz_convert('America/Argentina/Cordoba').dt.tz_localize(None)
+    out['cliente'] = raw['Customer Organization Name'].fillna('').astype(str).str.strip()
+    # Only split at the delimiter between support title and customer.
+    out['accion'] = raw['Title'].fillna('').astype(str).str.split(r'\s+-\s+',n=1,regex=True).str[0].str.strip()
+    out['colaborador'] = raw['Assigned Advisor'].fillna('').astype(str).str.strip()
+    out['horas'] = pd.to_numeric(raw['Misc'].astype(str).str.replace(',','.',regex=False),errors='coerce')
+    out.loc[out.horas < 0,'horas'] = float('nan')
+    out['observaciones'] = raw['Resolution'].fillna('').astype(str) if 'Resolution' in raw else ''
+    out['origen'] = 'Reactivo'
+    out['exportacion'] = False
+    out['reporte'] = False
+    out['categoria'] = 'Reactivo'
+    out['ticket'] = raw['Ticket Number'].astype(str) if 'Ticket Number' in raw else ''
+    out = out.dropna(subset=['fecha'])
+    if 'Ticket Number' in raw:
+        out = out.drop_duplicates(subset=['ticket'])
+    return out
+
+
+def make_pdf(data, client, start, end):
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-    from xml.sax.saxutils import escape
     buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=36, leftMargin=36, topMargin=42, bottomMargin=40)
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=34, rightMargin=34, topMargin=38, bottomMargin=36)
     styles = getSampleStyleSheet()
-    story = [Paragraph('Resumen de cuenta del cliente', styles['Title']), Paragraph(escape(cliente), styles['Heading2']),
-             Paragraph(f'Período: {inicio:%d/%m/%Y} al {fin:%d/%m/%Y}', styles['Normal']), Spacer(1, 14)]
-    hrs = data['horas'].sum()
-    story.append(Paragraph(f'Actividades: {len(data)} | Reportes: {int(data.reporte.sum())} | Exportaciones automáticas: {int(data.exportacion.sum())} | Horas registradas: {hrs:.1f}', styles['Normal']))
-    if data['horas'].isna().any():
-        story.append(Paragraph('Las horas no informadas no se incluyen en el total.', styles['Italic']))
-    story.append(Spacer(1, 16))
-    rows = [['Fecha', 'Colaborador', 'Actividad', 'Origen', 'Horas']]
-    for _, r in data.sort_values('fecha_hora').iterrows():
-        rows.append([str(r.fecha_hora.strftime('%d/%m/%Y') if pd.notna(r.fecha_hora) else ''),
-                     Paragraph(escape(str(r.colaborador)), styles['BodyText']),
-                     Paragraph(escape(str(r.accion_cliente)), styles['BodyText']), str(r.origen),
-                     '' if pd.isna(r.horas) else f'{r.horas:.1f}'])
-    table = Table(rows, colWidths=[72, 120, 190, 75, 42], repeatRows=1, hAlign='LEFT')
+    hours = data.horas.sum()
+    proactive = data[data.categoria == 'Proactivo']
+    reactive = data[data.categoria == 'Reactivo']
+    story = [Paragraph('Resumen de cuenta del cliente',styles['Title']), Paragraph(escape(str(client)),styles['Heading2']),
+             Paragraph(f'Período: {start:%d/%m/%Y} al {end:%d/%m/%Y}',styles['Normal']),Spacer(1,12),
+             Paragraph(f'Actividades proactivas: {len(proactive)} | Soportes reactivos: {len(reactive)} | Horas registradas/estimadas: {hours:.2f}',styles['Normal']),
+             Paragraph(f'Proactivo: {proactive.horas.sum():.2f} h | Reactivo: {reactive.horas.sum():.2f} h',styles['Normal']),Spacer(1,8),
+             Paragraph('Cada exportación automática equivale a 10 minutos estimados. Los soportes reactivos usan las horas informadas en Misc.',styles['Italic'])]
+    if data.horas.isna().any():
+        story.append(Paragraph('Hay actividades sin duración informada; el total de horas es parcial.',styles['Italic']))
+    story.append(Spacer(1,14))
+    rows = [['Fecha','Asesor','Actividad','Categoría','Horas']]
+    for _, r in data.sort_values('fecha').iterrows():
+        rows.append([r.fecha.strftime('%d/%m/%Y'),Paragraph(escape(str(r.colaborador)),styles['BodyText']),
+                     Paragraph(escape(str(r.accion)),styles['BodyText']),str(r.categoria),
+                     '' if pd.isna(r.horas) else f'{r.horas:.2f}'])
+    table = Table(rows,colWidths=[72,115,185,75,47],repeatRows=1,hAlign='LEFT')
     table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#17633e')),
-                               ('TEXTCOLOR',(0,0),(-1,0),colors.white), ('VALIGN',(0,0),(-1,-1),'TOP'),
-                               ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#eef5f0')]),
-                               ('BOTTOMPADDING',(0,0),(-1,-1),7),('TOPPADDING',(0,0),(-1,-1),7),
-                               ('LINEBELOW',(0,0),(-1,0),0.6,colors.grey)]))
+                              ('TEXTCOLOR',(0,0),(-1,0),colors.white),('VALIGN',(0,0),(-1,-1),'TOP'),
+                              ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#edf4ef')]),
+                              ('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
     story.append(table)
     doc.build(story)
     return buf.getvalue()
 
-if st.sidebar.button('🔄 Actualizar datos', use_container_width=True):
+if st.sidebar.button('🔄 Actualizar datos',use_container_width=True):
     st.rerun()
-raw = {}
-errors = []
-for filename in [AUTO_FILE, MANUAL_FILE, 'usuarios_permitidos.csv', 'Orgs CONCI.csv']:
-    raw[filename], _, err = read_repo(filename)
-    if err:
-        errors.append(f'{filename}: {err}')
-if errors:
-    st.error('No se pudieron cargar todos los archivos. ' + ' | '.join(errors))
-    st.stop()
-auto, manual = raw[AUTO_FILE], raw[MANUAL_FILE]
-users, orgs = raw['usuarios_permitidos.csv'], raw['Orgs CONCI.csv']
-df = unify(auto, manual, users)
-clientes_catalogo = sorted(set(orgs['Organización'].dropna().astype(str)) if 'Organización' in orgs else set())
-usuarios_catalogo = sorted(set(users['usuarios'].dropna().astype(str)) if 'usuarios' in users else set())
+files = {}
+for name in [AUTO,MANUAL,'usuarios_permitidos.csv','Orgs CONCI.csv']:
+    data, _, error = read_repo(name)
+    if error:
+        st.error(f'No se pudo leer {name}: {error}')
+        st.stop()
+    files[name] = data
+users, orgs = files['usuarios_permitidos.csv'], files['Orgs CONCI.csv']
+proactive = unify(files[AUTO],files[MANUAL],users)
+clients = sorted(orgs['Organización'].dropna().astype(str).unique()) if 'Organización' in orgs else []
+user_ids = sorted(users['usuarios'].dropna().astype(str).unique()) if 'usuarios' in users else []
 
-registro_tab, tablero_tab, cuenta_tab = st.tabs(['📝 Registro y edición', '📊 Control y seguimiento', '📄 Resumen de cuenta'])
-with registro_tab:
+tab_reg, tab_control, tab_client = st.tabs(['📝 Registro y edición','📊 Control y seguimiento','📄 Resumen de cuenta'])
+with tab_reg:
     st.subheader('Registrar actividad manual')
-    with st.form('nuevo_registro', clear_on_submit=True):
-        c1, c2 = st.columns(2)
-        fecha = c1.date_input('Fecha', value=date.today())
-        cliente = c1.selectbox('Cliente', clientes_catalogo) if clientes_catalogo else c1.text_input('Cliente')
-        usuario = c1.selectbox('Colaborador (usuario X)', usuarios_catalogo) if usuarios_catalogo else c1.text_input('Colaborador (usuario X)')
-        actividad = c2.selectbox('Actividad', ['Visita / Ensayo AA', 'Reporte 360', 'Reporte personalizado', 'Reunión / Capacitación individual'])
-        horas = c2.number_input('Horas dedicadas', min_value=0.0, max_value=1000.0, value=1.0, step=0.5)
-        observaciones = c2.text_area('Observaciones')
-        if st.form_submit_button('💾 Guardar actividad', use_container_width=True):
-            if not str(cliente).strip() or not str(usuario).strip():
-                st.error('Completá el cliente y el colaborador.')
+    with st.form('new',clear_on_submit=True):
+        a,b = st.columns(2)
+        day = a.date_input('Fecha',date.today())
+        client = a.selectbox('Cliente',clients) if clients else a.text_input('Cliente')
+        user = a.selectbox('Usuario X',user_ids) if user_ids else a.text_input('Usuario X')
+        activity = b.selectbox('Actividad',['Visita / Ensayo AA','Reporte 360','Reporte personalizado','Reunión / Capacitación individual'])
+        hours = b.number_input('Horas dedicadas',min_value=0.0,value=1.0,step=0.5)
+        notes = b.text_area('Observaciones')
+        if st.form_submit_button('💾 Guardar actividad'):
+            if not str(client).strip() or not str(user).strip():
+                st.error('Completá cliente y colaborador.')
             else:
-                show_result(write_change(MANUAL_FILE, 'add', changes={'fecha':fecha.strftime('%d/%m/%Y'), 'razon_social':cliente, 'usuario_x':usuario, 'registro':actividad, 'tiempo':horas, 'observaciones':observaciones}))
-
+                result(write_change(MANUAL,'add',changes={'fecha':day.strftime('%d/%m/%Y'),'razon_social':client,'usuario_x':user,'registro':activity,'tiempo':hours,'observaciones':notes}))
     st.divider()
     st.subheader('Editar o eliminar un registro')
-    st.caption('Podés modificar registros manuales y automáticos. Los cambios se guardan directamente en los CSV del repositorio.')
-    origen_edit = st.radio('Origen', ['Manual', 'Automático'], horizontal=True)
-    filename = MANUAL_FILE if origen_edit == 'Manual' else AUTO_FILE
-    source = raw[filename]
+    origin = st.radio('Origen',['Manual','Automático'],horizontal=True)
+    filename = MANUAL if origin == 'Manual' else AUTO
+    source = files[filename]
     if source.empty:
-        st.info('No hay registros en este archivo.')
+        st.info('No hay registros.')
     else:
-        search = st.text_input('Buscar por cliente, usuario o actividad', key='buscar_edicion')
-        options = list(source.index)
-        if search.strip():
-            mask = source.astype(str).apply(lambda col: col.str.contains(search, case=False, regex=False, na=False)).any(axis=1)
-            options = list(source.index[mask])
-        if not options:
-            st.info('No hay registros que coincidan con la búsqueda.')
-        else:
+        query = st.text_input('Buscar registro')
+        opts = list(source.index)
+        if query:
+            mask = source.astype(str).apply(lambda c: c.str.contains(query,case=False,regex=False,na=False)).any(axis=1)
+            opts = list(source.index[mask])
+        if opts:
             def label(i):
                 r = source.loc[i]
-                return f'Fila {i+2} | {str(r.get("fecha", r.get("fecha_hora", "")))[:19]} | {str(r.get("razon_social", r.get("cliente", "")))[:35]} | {str(r.get("registro", r.get("accion", "")))[:50]}'
-            idx = st.selectbox('Seleccionar registro', options, format_func=label)
+                return f'Fila {i+2} | {str(r.get("fecha",r.get("fecha_hora","")))[:19]} | {str(r.get("razon_social",r.get("cliente","")))[:32]} | {str(r.get("registro",r.get("accion","")))[:45]}'
+            idx = st.selectbox('Seleccionar',opts,format_func=label)
             selected = source.loc[idx]
-            signature = fingerprint(selected)
-            with st.form(f'editar_{filename}_{idx}'):
-                st.caption('Se conservan todas las columnas originales. Modificá solamente los campos necesarios.')
-                edits = {}
-                columns = st.columns(2)
-                for n, col in enumerate(source.columns):
-                    edits[col] = columns[n % 2].text_input(col, value=str(selected[col]), key=f'field_{filename}_{idx}_{col}')
-                if st.form_submit_button('💾 Guardar cambios', use_container_width=True):
-                    show_result(write_change(filename, 'edit', idx, signature, edits))
-            with st.expander('🗑️ Eliminar este registro'):
-                confirm = st.checkbox('Confirmo que quiero eliminar este registro permanentemente', key=f'confirm_{filename}_{idx}')
-                if st.button('Eliminar registro', disabled=not confirm, type='secondary'):
-                    show_result(write_change(filename, 'delete', idx, signature))
-
-with tablero_tab:
-    st.subheader('Indicadores de actividad y reportes')
-    valid = df.dropna(subset=['fecha_hora']).copy()
-    if valid.empty:
-        st.info('Todavía no hay registros con fechas válidas para analizar.')
-    else:
-        mind, maxd = valid.fecha_hora.min().date(), valid.fecha_hora.max().date()
-        c1, c2, c3 = st.columns(3)
-        dates = c1.date_input('Período', value=(mind, maxd), min_value=mind, max_value=maxd, key='periodo_tablero')
-        collabs = c2.multiselect('Colaboradores', sorted(valid.colaborador.unique()), default=sorted(valid.colaborador.unique()))
-        client_filter = c3.multiselect('Clientes', sorted(valid.cliente.unique()), default=sorted(valid.cliente.unique()))
-        if len(dates) != 2:
-            st.info('Seleccioná fecha de inicio y fin.')
-            st.stop()
-        start, end = dates
-        filtered = valid[(valid.fecha_hora.dt.date >= start) & (valid.fecha_hora.dt.date <= end) & valid.colaborador.isin(collabs) & valid.cliente.isin(client_filter)].copy()
-        k1, k2, k3, k4 = st.columns(4)
-        k1.metric('Exportaciones a clientes', int(filtered.exportacion.sum()))
-        k2.metric('Reportes registrados', int(filtered.reporte.sum()))
-        k3.metric('Colaboradores activos', filtered.colaborador.nunique())
-        k4.metric('Actividades totales', len(filtered))
-        st.caption('Exportaciones: acciones automáticas que indican descarga, exportación o generación de PDF/reporte. Reportes: esas exportaciones más actividades manuales identificadas como reportes. Revisá las acciones reales para ajustar la clasificación.')
-        filtered['mes'] = filtered.fecha_hora.dt.strftime('%Y-%m')
-        ex = filtered[filtered.exportacion]
-        st.subheader('📈 Exportaciones por mes')
-        if ex.empty:
-            st.info('No se detectaron exportaciones en el período.')
+            sig = fingerprint(selected)
+            with st.form(f'edit_{filename}_{idx}'):
+                changes = {}
+                cols = st.columns(2)
+                for i,c in enumerate(source.columns):
+                    changes[c] = cols[i%2].text_input(c,value=str(selected[c]),key=f'{filename}_{idx}_{c}')
+                if st.form_submit_button('💾 Guardar cambios'):
+                    result(write_change(filename,'edit',idx,sig,changes))
+            with st.expander('🗑️ Eliminar registro'):
+                confirm = st.checkbox('Confirmo que deseo eliminar este registro',key=f'confirm_{filename}_{idx}')
+                if st.button('Eliminar',disabled=not confirm):
+                    result(write_change(filename,'delete',idx,sig))
         else:
-            monthly = ex.groupby('mes').size().reset_index(name='Exportaciones')
-            st.plotly_chart(px.bar(monthly, x='mes', y='Exportaciones', text='Exportaciones', color_discrete_sequence=['#228b58']), use_container_width=True)
-        left, right = st.columns(2)
-        with left:
-            st.subheader('Actividad por colaborador')
-            counts = filtered.groupby(['colaborador', 'origen']).size().reset_index(name='Acciones')
-            if not counts.empty:
-                st.plotly_chart(px.bar(counts, x='Acciones', y='colaborador', color='origen', orientation='h', barmode='stack', color_discrete_map={'Manual':'#70ad47','Automático':'#1763a6'}), use_container_width=True)
-        with right:
-            st.subheader('Reportes por colaborador y origen')
-            rep = filtered[filtered.reporte].groupby(['colaborador', 'origen']).size().reset_index(name='Reportes')
-            if not rep.empty:
-                st.plotly_chart(px.bar(rep, x='Reportes', y='colaborador', color='origen', orientation='h', barmode='stack', color_discrete_map={'Manual':'#70ad47','Automático':'#1763a6'}), use_container_width=True)
-            else:
-                st.info('No se detectaron reportes.')
-        st.subheader('Tipos de reportes')
-        rep_rows = filtered[filtered.reporte].copy()
-        if not rep_rows.empty:
-            rep_rows['tipo'] = rep_rows.accion.map(classify)
-            grouped = rep_rows.groupby(['tipo','origen']).size().reset_index(name='Cantidad')
-            st.plotly_chart(px.bar(grouped, x='tipo', y='Cantidad', color='origen', barmode='group', color_discrete_map={'Manual':'#70ad47','Automático':'#1763a6'}), use_container_width=True)
-            st.dataframe(grouped, hide_index=True, use_container_width=True)
-        st.subheader('Historial de actividades')
-        historial = filtered.sort_values('fecha_hora', ascending=False)[['fecha_hora','colaborador','cliente','accion','origen','horas','observaciones']].copy()
-        historial['fecha_hora'] = historial['fecha_hora'].dt.strftime('%d/%m/%Y')
-        historial = historial.rename(columns={'fecha_hora': 'Fecha'})
-        st.dataframe(historial, hide_index=True, use_container_width=True)
+            st.info('Sin coincidencias.')
 
-with cuenta_tab:
-    st.subheader('📄 Resumen de cuenta del cliente')
-    valid = df.dropna(subset=['fecha_hora']).copy()
+with tab_control:
+    st.subheader('Actividad y reportes proactivos')
+    valid = proactive.dropna(subset=['fecha']).copy()
     if valid.empty:
-        st.info('No hay actividades disponibles.')
+        st.info('No hay actividades con fechas válidas.')
     else:
-        customers = sorted(valid.cliente.unique())
-        customer = st.selectbox('Cliente', customers)
-        mind, maxd = valid.fecha_hora.min().date(), valid.fecha_hora.max().date()
-        dates = st.date_input('Período del resumen', value=(mind, maxd), min_value=mind, max_value=maxd, key='periodo_cuenta')
-        if len(dates) == 2:
-            start, end = dates
-            detail = valid[(valid.cliente == customer) & (valid.fecha_hora.dt.date >= start) & (valid.fecha_hora.dt.date <= end)].copy()
-            a, b, c, d = st.columns(4)
-            a.metric('Actividades', len(detail))
-            b.metric('Reportes', int(detail.reporte.sum()))
-            c.metric('Exportaciones', int(detail.exportacion.sum()))
-            d.metric('Horas registradas', f'{detail.horas.sum():.1f} h')
+        mn,mx = valid.fecha.min().date(),valid.fecha.max().date()
+        a,b,c = st.columns(3)
+        period = a.date_input('Período',(mn,mx),min_value=mn,max_value=mx,key='control_dates')
+        advisors = b.multiselect('Colaboradores',sorted(valid.colaborador.unique()),default=sorted(valid.colaborador.unique()))
+        selected_clients = c.multiselect('Clientes',sorted(valid.cliente.unique()),default=sorted(valid.cliente.unique()))
+        if len(period)==2:
+            start,end=period
+            d=valid[(valid.fecha.dt.date>=start)&(valid.fecha.dt.date<=end)&valid.colaborador.isin(advisors)&valid.cliente.isin(selected_clients)].copy()
+            a,b,c,e=st.columns(4)
+            a.metric('Exportaciones',int(d.exportacion.sum()))
+            b.metric('Reportes',int(d.reporte.sum()))
+            c.metric('Colaboradores activos',d.colaborador.nunique())
+            e.metric('Actividades',len(d))
+            st.caption('Cada exportación automática suma 10 minutos estimados. El soporte reactivo se incorpora al resumen de cuenta mediante Excel.')
+            st.subheader('Exportaciones por mes')
+            exports=d[d.exportacion].copy()
+            if not exports.empty:
+                exports['mes']=exports.fecha.dt.strftime('%Y-%m')
+                monthly=exports.groupby('mes').size().reset_index(name='Exportaciones')
+                st.plotly_chart(px.bar(monthly,x='mes',y='Exportaciones',text='Exportaciones'),use_container_width=True)
+            else:
+                st.info('Sin exportaciones en el período.')
+            left,right=st.columns(2)
+            with left:
+                st.subheader('Actividad por colaborador')
+                grouped=d.groupby(['colaborador','origen']).size().reset_index(name='Acciones')
+                if not grouped.empty:
+                    st.plotly_chart(px.bar(grouped,x='Acciones',y='colaborador',color='origen',orientation='h',barmode='stack'),use_container_width=True)
+            with right:
+                st.subheader('Reportes por colaborador y origen')
+                grouped=d[d.reporte].groupby(['colaborador','origen']).size().reset_index(name='Reportes')
+                if not grouped.empty:
+                    st.plotly_chart(px.bar(grouped,x='Reportes',y='colaborador',color='origen',orientation='h',barmode='stack'),use_container_width=True)
+            st.subheader('Tipos de reportes')
+            reports=d[d.reporte].copy()
+            if not reports.empty:
+                reports['tipo']=reports.accion.map(classify)
+                grouped=reports.groupby(['tipo','origen']).size().reset_index(name='Cantidad')
+                st.plotly_chart(px.bar(grouped,x='tipo',y='Cantidad',color='origen',barmode='group'),use_container_width=True)
+                st.dataframe(grouped,hide_index=True,use_container_width=True)
+            st.subheader('Historial')
+            view=d.sort_values('fecha',ascending=False)[['fecha','colaborador','cliente','accion','origen','horas','observaciones']].copy()
+            view['fecha']=view.fecha.dt.strftime('%d/%m/%Y')
+            st.dataframe(view,hide_index=True,use_container_width=True)
+        else:
+            st.info('Seleccioná inicio y fin del período.')
+
+with tab_client:
+    st.subheader('Resumen de cuenta: soporte proactivo + reactivo')
+    uploaded=st.file_uploader('Cargar Excel de tickets de soporte reactivo',type=['xlsx'],key='tickets')
+    reactive=pd.DataFrame()
+    if uploaded is not None:
+        try:
+            reactive=reactive_excel(uploaded)
+            st.success(f'Excel leído: {len(reactive)} tickets válidos.')
+            if reactive.horas.isna().any():
+                st.warning(f'{reactive.horas.isna().sum()} tickets tienen horas vacías o no numéricas en Misc.')
+        except Exception as exc:
+            st.error(f'No se pudo leer el Excel: {exc}')
+    all_data=pd.concat([proactive,reactive],ignore_index=True)
+    all_data=all_data.dropna(subset=['fecha']).copy()
+    if all_data.empty:
+        st.info('No hay actividades para resumir.')
+    else:
+        all_data['cliente_normalizado']=all_data.cliente.map(normalize)
+        options=sorted(set(all_data.cliente.astype(str)))
+        selected=st.selectbox('Cuenta del cliente',options)
+        # Exact normalized matching, no fuzzy matching to avoid mixing different clients.
+        target=normalize(selected)
+        matching=all_data[all_data.cliente_normalizado==target].copy()
+        if uploaded is not None and not reactive.empty:
+            st.caption('El cliente se vincula por nombre normalizado (mayúsculas, acentos y espacios). Si aparece duplicado con otro nombre, revisá la razón social en los datos de origen.')
+        mn,mx=matching.fecha.min().date(),matching.fecha.max().date()
+        period=st.date_input('Período del resumen',(mn,mx),min_value=mn,max_value=mx,key='client_dates')
+        if len(period)==2:
+            start,end=period
+            detail=matching[(matching.fecha.dt.date>=start)&(matching.fecha.dt.date<=end)].copy()
+            detail['accion']=detail.apply(lambda r: public_action(r.accion,r.exportacion) if r.categoria=='Proactivo' else r.accion,axis=1)
+            pro=detail[detail.categoria=='Proactivo']
+            rea=detail[detail.categoria=='Reactivo']
+            a,b,c,d=st.columns(4)
+            a.metric('Actividades proactivas',len(pro))
+            b.metric('Soportes reactivos',len(rea))
+            c.metric('Horas proactivas',f'{pro.horas.sum():.2f} h')
+            d.metric('Horas reactivas',f'{rea.horas.sum():.2f} h')
+            st.metric('Tiempo total dedicado',f'{detail.horas.sum():.2f} h')
             if detail.horas.isna().any():
-                st.warning(f'{detail.horas.isna().sum()} actividades no tienen duración informada. El total de horas es parcial.')
-            st.subheader('Actividades realizadas')
-            detail['accion_cliente'] = detail.apply(lambda r: accion_cliente(r['accion'], r['exportacion']), axis=1)
-            detail_view = detail.sort_values('fecha_hora')[['fecha_hora','colaborador','accion_cliente','origen','horas','observaciones']].copy()
-            detail_view['fecha_hora'] = detail_view['fecha_hora'].dt.strftime('%d/%m/%Y')
-            detail_view = detail_view.rename(columns={'fecha_hora': 'Fecha', 'accion_cliente': 'Actividad'})
-            st.dataframe(detail_view, hide_index=True, use_container_width=True)
-            st.subheader('Tiempo por actividad y colaborador')
-            known = detail.dropna(subset=['horas'])
-            if not known.empty:
-                known = known.copy()
-                known['actividad'] = known.apply(lambda r: accion_cliente(r['accion'], r['exportacion']), axis=1)
-                hours = known.groupby(['colaborador','actividad'], as_index=False)['horas'].sum()
-                st.plotly_chart(px.bar(hours, x='horas', y='colaborador', color='actividad', orientation='h', labels={'horas':'Horas registradas'}), use_container_width=True)
-            safe_name = ''.join(c if c.isalnum() or c in '-_' else '_' for c in customer)[:50]
-            st.download_button('⬇️ Descargar detalle CSV', detail_view.to_csv(index=False).encode('utf-8-sig'), file_name=f'cuenta_{safe_name}.csv', mime='text/csv')
+                st.warning('Hay actividades sin horas informadas: el total es parcial.')
+            st.caption('Exportaciones automáticas: 10 minutos estimados cada una. Soporte reactivo: horas de Misc. No se modifica el repositorio con el Excel cargado.')
+            st.subheader('Detalle de acciones')
+            view=detail.sort_values('fecha')[['fecha','colaborador','accion','categoria','horas','observaciones']].copy()
+            view['fecha']=view.fecha.dt.strftime('%d/%m/%Y')
+            view=view.rename(columns={'fecha':'Fecha','colaborador':'Asesor','accion':'Actividad','categoria':'Tipo de soporte','horas':'Horas','observaciones':'Detalle'})
+            st.dataframe(view,hide_index=True,use_container_width=True)
+            if not detail.dropna(subset=['horas']).empty:
+                grouped=detail.dropna(subset=['horas']).groupby(['colaborador','categoria'],as_index=False).horas.sum()
+                st.plotly_chart(px.bar(grouped,x='horas',y='colaborador',color='categoria',orientation='h',labels={'horas':'Horas','colaborador':'Asesor','categoria':'Tipo de soporte'}),use_container_width=True)
+            safe=re.sub(r'[^A-Za-z0-9_-]+','_',selected)[:50]
+            st.download_button('⬇️ Descargar detalle CSV',view.to_csv(index=False).encode('utf-8-sig'),file_name=f'cuenta_{safe}.csv',mime='text/csv')
             if not detail.empty:
                 try:
-                    st.download_button('📄 Descargar resumen PDF', pdf_cliente(detail, customer, start, end), file_name=f'resumen_{safe_name}.pdf', mime='application/pdf')
+                    st.download_button('📄 Descargar resumen PDF',make_pdf(detail,selected,start,end),file_name=f'resumen_{safe}.pdf',mime='application/pdf')
                 except ImportError:
-                    st.warning('Para descargar PDF, agregá reportlab a requirements.txt.')
+                    st.error('Agregá reportlab a requirements.txt para generar el PDF.')
         else:
-            st.info('Seleccioná fecha de inicio y fin.')
+            st.info('Seleccioná inicio y fin del período.')
