@@ -1,4 +1,4 @@
-fecha_hora,usuario,accion,cliente
+﻿fecha_hora,usuario,accion,cliente
 2026-05-27 19:27:11,X225841,Ingreso al Checklist,
 2026-05-27 19:27:32,X225841,Exportó Reporte Checklist a PDF,No especificado
 2026-05-28 12:34:07,X225841,Ingreso al Checklist,
@@ -247,7 +247,6 @@ fecha_hora,usuario,accion,cliente
 2026-12-21 18:56:46,X090165,Exportó crack del campo - tractores a PDF,GIACARDI GONZALO
 2026-12-21 19:01:09,X225841,Ingreso al Cierre de Cosecha,
 2026-12-21 19:01:14,X090165,Exportó crack del campo - tractores a PDF,RIVOIRA RENEE ENRIQUE
-2026-12-21 19:01:30,X225841,Exportó Reporte Cierre Cosecha a PDF,ADJ SRL
 2026-12-21 19:02:23,X225841,Exportó Reporte Cierre Cosecha a PDF,ADJ SRL
 2026-12-21 19:05:32,X090165,Exportó crack del campo - tractores a PDF,RIVOIRA RENEE ENRIQUE
 2026-12-21 19:06:18,X225841,Exportó Reporte Cierre Cosecha a PDF,ADJ SRL
