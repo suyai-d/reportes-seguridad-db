@@ -4,3 +4,4 @@ plotly
 requests
 openpyxl
 starlette<0.40.0
+reportlab
