@@ -11,7 +11,7 @@ import requests
 import streamlit as st
 
 st.set_page_config(page_title='Seguimiento de Colaboradores', page_icon='📊', layout='wide', initial_sidebar_state='collapsed')
-st.title('📊 Seguimiento de Colaboradores')
+st.title('📊 Seguimiento de Soporte a Clientes')
 USER, REPO, BRANCH = 'suyai-d', 'reportes-seguridad-db', 'main'
 AUTO, MANUAL = 'registro_actividad.csv', 'registro_personalizado.csv'
 try:
