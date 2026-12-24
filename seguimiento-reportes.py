@@ -222,7 +222,7 @@ def make_pdf(data, client, start, end):
         canvas.saveState()
         # Header area is reserved on every page; logos are read from the app folder.
         base = Path(__file__).resolve().parent if '__file__' in globals() else Path.cwd()
-        for filename, x, max_w, max_h in [('isg.png', 38, 105, 42), ('john-deere-logo.png', PAGE_W - 145, 105, 42)]:
+        for filename, x, max_w, max_h, ajuste_y in [('isg.png', 38, 105, 42, 10), ('john-deere-logo.png', PAGE_W - 145, 105, 42, 0)]:
             image = base / filename
             if image.exists():
                 try:
@@ -230,7 +230,7 @@ def make_pdf(data, client, start, end):
                     iw, ih = reader.getSize()
                     scale = min(max_w / iw, max_h / ih)
                     w, h = iw * scale, ih * scale
-                    canvas.drawImage(reader, x + (max_w-w)/2, PAGE_H-32-h, width=w, height=h, mask='auto')
+                    canvas.drawImage(reader, x + (max_w-w)/2, PAGE_H-32-h+ajuste_y, width=w, height=h, mask='auto')
                 except Exception:
                     pass
         canvas.setStrokeColor(GOLD)
