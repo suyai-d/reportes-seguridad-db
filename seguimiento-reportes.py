@@ -194,36 +194,100 @@ def reactive_excel(upload, users):
 
 
 def make_pdf(data, client, start, end):
+    from pathlib import Path
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import getSampleStyleSheet
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.enums import TA_CENTER, TA_LEFT
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Flowable, KeepTogether
+    from reportlab.lib.utils import ImageReader
+
+    GREEN = colors.HexColor('#17623D')
+    DARK = colors.HexColor('#18362A')
+    MUTED = colors.HexColor('#66756B')
+    LIGHT = colors.HexColor('#EFF6F0')
+    GOLD = colors.HexColor('#E6B51C')
+    PAGE_W, PAGE_H = A4
     buf = BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=34, rightMargin=34, topMargin=38, bottomMargin=36)
-    styles = getSampleStyleSheet()
-    hours = data.horas.sum()
+    styles = {
+        'title': ParagraphStyle('ReportTitle', fontName='Helvetica-Bold', fontSize=19, leading=24, textColor=DARK, spaceAfter=7),
+        'client': ParagraphStyle('ReportClient', fontName='Helvetica-Bold', fontSize=12, leading=16, textColor=GREEN),
+        'small': ParagraphStyle('ReportSmall', fontName='Helvetica', fontSize=9, leading=13, textColor=MUTED),
+        'section': ParagraphStyle('ReportSection', fontName='Helvetica-Bold', fontSize=12, leading=16, textColor=DARK, spaceBefore=18, spaceAfter=10),
+        'cell': ParagraphStyle('ReportCell', fontName='Helvetica', fontSize=8.5, leading=12, textColor=DARK),
+        'head': ParagraphStyle('ReportHead', fontName='Helvetica-Bold', fontSize=8.5, leading=11, textColor=colors.white),
+    }
+
+    def header(canvas, doc):
+        canvas.saveState()
+        # Header area is reserved on every page; logos are read from the app folder.
+        base = Path(__file__).resolve().parent if '__file__' in globals() else Path.cwd()
+        for filename, x, max_w, max_h in [('isg.png', 38, 105, 42), ('john-deere-logo.png', PAGE_W - 145, 105, 42)]:
+            image = base / filename
+            if image.exists():
+                try:
+                    reader = ImageReader(str(image))
+                    iw, ih = reader.getSize()
+                    scale = min(max_w / iw, max_h / ih)
+                    w, h = iw * scale, ih * scale
+                    canvas.drawImage(reader, x + (max_w-w)/2, PAGE_H-32-h, width=w, height=h, mask='auto')
+                except Exception:
+                    pass
+        canvas.setStrokeColor(GOLD)
+        canvas.setLineWidth(2)
+        canvas.line(38, PAGE_H-86, PAGE_W-38, PAGE_H-86)
+        canvas.setFont('Helvetica', 8)
+        canvas.setFillColor(MUTED)
+        canvas.drawRightString(PAGE_W-38, 27, f'Página {doc.page}')
+        canvas.restoreState()
+
+    class KPI(Flowable):
+        def __init__(self, label, value, background, foreground=GREEN, width=158):
+            Flowable.__init__(self)
+            self.width, self.height = width, 78
+            self.label, self.value = label, value
+            self.background, self.foreground = background, foreground
+        def draw(self):
+            c = self.canv
+            c.setFillColor(self.background)
+            c.roundRect(0, 0, self.width, self.height, 12, fill=1, stroke=0)
+            c.setFillColor(self.foreground)
+            c.setFont('Helvetica-Bold', 18)
+            c.drawString(13, 34, self.value)
+            c.setFont('Helvetica', 9)
+            c.drawString(13, 17, self.label)
+
     proactive = data[data.categoria == 'Proactivo']
     reactive = data[data.categoria == 'Reactivo']
-    story = [Paragraph('Resumen de cuenta del cliente',styles['Title']), Paragraph(escape(str(client)),styles['Heading2']),
-             Paragraph(f'Período: {start:%d/%m/%Y} al {end:%d/%m/%Y}',styles['Normal']),Spacer(1,12),
-             Paragraph(f'Actividades proactivas: {len(proactive)} | Soportes reactivos: {len(reactive)} | Horas registradas/estimadas: {hours:.2f}',styles['Normal']),
-             Paragraph(f'Proactivo: {proactive.horas.sum():.2f} h | Reactivo: {reactive.horas.sum():.2f} h',styles['Normal']),Spacer(1,8),
-             Paragraph('Cada exportación automática equivale a 10 minutos estimados. Los soportes reactivos usan las horas informadas en Misc.',styles['Italic'])]
-    if data.horas.isna().any():
-        story.append(Paragraph('Hay actividades sin duración informada; el total de horas es parcial.',styles['Italic']))
-    story.append(Spacer(1,14))
-    rows = [['Fecha','Asesor','Actividad','Categoría','Horas']]
-    for _, r in data.sort_values('fecha').iterrows():
-        rows.append([r.fecha.strftime('%d/%m/%Y'),Paragraph(escape(str(r.colaborador)),styles['BodyText']),
-                     Paragraph(escape(str(r.accion)),styles['BodyText']),str(r.categoria),
-                     '' if pd.isna(r.horas) else f'{r.horas:.2f}'])
-    table = Table(rows,colWidths=[72,115,185,75,47],repeatRows=1,hAlign='LEFT')
-    table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#17633e')),
-                              ('TEXTCOLOR',(0,0),(-1,0),colors.white),('VALIGN',(0,0),(-1,-1),'TOP'),
-                              ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,colors.HexColor('#edf4ef')]),
-                              ('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=38, rightMargin=38, topMargin=108, bottomMargin=47)
+    story = [Paragraph('Resumen de cuenta', styles['title']),
+             Paragraph(escape(str(client)), styles['client']),
+             Paragraph(f'Período: {start:%d/%m/%Y} al {end:%d/%m/%Y}', styles['small']), Spacer(1, 18)]
+    card_width = (PAGE_W-76-20)/3
+    cards = Table([[KPI('Soporte proactivo', f'{proactive.horas.sum():.2f} h', LIGHT, GREEN, card_width),
+                    KPI('Soporte reactivo', f'{reactive.horas.sum():.2f} h', colors.HexColor('#EEF3F9'), colors.HexColor('#285F99'), card_width),
+                    KPI('Tiempo total', f'{data.horas.sum():.2f} h', colors.HexColor('#FFF5D8'), DARK, card_width)]],
+                  colWidths=[card_width+10,card_width+10,card_width], hAlign='LEFT')
+    cards.setStyle(TableStyle([('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),10),
+                               ('TOPPADDING',(0,0),(-1,-1),0),('BOTTOMPADDING',(0,0),(-1,-1),0)]))
+    story.append(cards)
+    story.append(Paragraph('Detalle de actividades realizadas', styles['section']))
+    rows = [[Paragraph(h, styles['head']) for h in ['Fecha','Asesor','Actividad','Soporte','Horas']]]
+    for _, row in data.sort_values('fecha').iterrows():
+        rows.append([Paragraph(row.fecha.strftime('%d/%m/%Y'), styles['cell']),
+                     Paragraph(escape(str(row.colaborador)), styles['cell']),
+                     Paragraph(escape(str(row.accion)), styles['cell']),
+                     Paragraph(escape(str(row.categoria)), styles['cell']),
+                     Paragraph('' if pd.isna(row.horas) else f'{row.horas:.2f}', styles['cell'])])
+    table = Table(rows, colWidths=[71, 112, 183, 78, 75], repeatRows=1, hAlign='LEFT', cornerRadii=[9,9,9,9])
+    table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),GREEN),
+                              ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.white,LIGHT]),
+                              ('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+                              ('LEFTPADDING',(0,0),(-1,-1),9),('RIGHTPADDING',(0,0),(-1,-1),7),
+                              ('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10),
+                              ('LINEBELOW',(0,1),(-1,-1),0.3,colors.HexColor('#E0E9E1'))]))
     story.append(table)
-    doc.build(story)
+    doc.build(story, onFirstPage=header, onLaterPages=header)
     return buf.getvalue()
 
 if st.sidebar.button('🔄 Actualizar datos',use_container_width=True):
