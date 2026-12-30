@@ -320,7 +320,7 @@ fecha_hora,usuario,accion,cliente
 2026-12-29 12:33:13,X225841,Ingreso a crack del campo - tractores,No especificado
 2026-12-29 12:34:59,X855940,Ingreso a crack del campo - pulverizadoras,No especificado
 2026-12-29 19:29:53,X475947,Ingreso a crack del campo - tractores,No especificado
-2026-12-29 19:38:20,X475947,Ingreso al Informe Calidad de Picado,N/A
+2026-12-29 19:38:20,X475947,Ingreso al Informe Calidad de Picado,
 2026-12-30 12:45:26,X892742,Ingreso a crack del campo - tractores,No especificado
 2026-12-30 13:27:02,X892742,Exportó crack del campo - tractores a PDF,FOSSI NORBERTO
 2026-12-30 13:33:43,X892742,Exportó crack del campo - tractores a PDF,FOSSI NORBERTO
@@ -337,3 +337,4 @@ fecha_hora,usuario,accion,cliente
 2026-12-30 14:35:42,X225841,Exportó crack del campo - tractores a PDF,DEFRANCISCO BUTELER MARCELO
 2026-12-30 14:39:41,X225841,Ingreso a crack del campo - tractores,No especificado
 2026-12-30 14:42:40,X225841,Exportó crack del campo - tractores a PDF,DEFRANCISCO BUTELER MARCELO
+2026-12-30 15:06:00,X225841,Ingreso al Cierre de Cosecha,N/A
